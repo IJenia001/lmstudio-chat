@@ -1,5 +1,24 @@
 package com.eal.lmstudiochat.data
 
+enum class ThemeMode {
+    System,
+    Light,
+    Dark,
+    ;
+
+    val label: String
+        get() = when (this) {
+            System -> "Авто"
+            Light -> "Светлая"
+            Dark -> "Тёмная"
+        }
+
+    companion object {
+        fun fromStored(value: String?): ThemeMode =
+            entries.firstOrNull { it.name == value } ?: System
+    }
+}
+
 data class AppSettings(
     val baseUrl: String = DEFAULT_BASE_URL,
     val apiKey: String = DEFAULT_API_KEY,
@@ -8,6 +27,7 @@ data class AppSettings(
     val model: String = "",
     val showReasoning: Boolean = true,
     val maxTokens: Int = DEFAULT_MAX_TOKENS,
+    val themeMode: ThemeMode = ThemeMode.System,
 ) {
     fun systemPrompt(): String? {
         val name = userName.trim()

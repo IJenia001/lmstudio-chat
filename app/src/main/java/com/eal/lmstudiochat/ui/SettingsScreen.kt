@@ -24,6 +24,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -41,13 +44,15 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.eal.lmstudiochat.data.AppSettings
-import com.eal.lmstudiochat.ui.theme.Muted
+import com.eal.lmstudiochat.data.ThemeMode
+import com.eal.lmstudiochat.ui.theme.LocalChatPalette
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
     viewModel: SettingsViewModel,
     onBack: (AppSettings) -> Unit,
+    onTheme: (ThemeMode) -> Unit,
 ) {
     val loaded by viewModel.settings.collectAsState()
     val testing by viewModel.testing.collectAsState()
@@ -89,11 +94,13 @@ fun SettingsScreen(
             onBack = onBack,
             onSave = viewModel::save,
             onTest = viewModel::test,
+            onTheme = onTheme,
             onBindBack = { leave.value = it },
         )
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SettingsForm(
     initial: AppSettings,
@@ -103,6 +110,7 @@ private fun SettingsForm(
     onBack: (AppSettings) -> Unit,
     onSave: (AppSettings) -> Unit,
     onTest: (AppSettings) -> Unit,
+    onTheme: (ThemeMode) -> Unit,
     onBindBack: (() -> Unit) -> Unit,
 ) {
     var baseUrl by rememberSaveable { mutableStateOf(initial.baseUrl) }
@@ -111,6 +119,8 @@ private fun SettingsForm(
     var instructions by rememberSaveable { mutableStateOf(initial.instructions) }
     var showReasoning by rememberSaveable { mutableStateOf(initial.showReasoning) }
     var maxTokens by rememberSaveable { mutableStateOf(initial.maxTokens.toString()) }
+    var themeModeName by rememberSaveable { mutableStateOf(initial.themeMode.name) }
+    val muted = LocalChatPalette.current.muted
 
     fun draft(): AppSettings = initial.copy(
         baseUrl = baseUrl,
@@ -119,6 +129,7 @@ private fun SettingsForm(
         instructions = instructions,
         showReasoning = showReasoning,
         maxTokens = maxTokens.toIntOrNull() ?: AppSettings.DEFAULT_MAX_TOKENS,
+        themeMode = ThemeMode.fromStored(themeModeName),
     )
 
     val goBack = { onBack(draft()) }
@@ -135,7 +146,7 @@ private fun SettingsForm(
     ) {
         Text(
             "Чат ходит в LM Studio по адресу сервера: POST /v1/chat/completions.",
-            color = Muted,
+            color = muted,
             style = MaterialTheme.typography.bodyMedium,
         )
         OutlinedTextField(
@@ -177,6 +188,22 @@ private fun SettingsForm(
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
         )
+        Text("Тема")
+        val themeModes = ThemeMode.entries
+        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+            themeModes.forEachIndexed { index, mode ->
+                SegmentedButton(
+                    selected = themeModeName == mode.name,
+                    onClick = {
+                        themeModeName = mode.name
+                        onTheme(mode)
+                    },
+                    shape = SegmentedButtonDefaults.itemShape(index, themeModes.size),
+                ) {
+                    Text(mode.label)
+                }
+            }
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -186,7 +213,7 @@ private fun SettingsForm(
                 Text("Показывать рассуждения")
                 Text(
                     "Если выключить, модель отвечает сразу, без цепочки мыслей.",
-                    color = Muted,
+                    color = muted,
                     style = MaterialTheme.typography.bodySmall,
                 )
             }

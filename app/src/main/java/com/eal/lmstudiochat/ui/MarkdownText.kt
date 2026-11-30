@@ -26,7 +26,7 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
-import com.eal.lmstudiochat.ui.theme.Muted
+import com.eal.lmstudiochat.ui.theme.LocalChatPalette
 
 @Composable
 fun MarkdownText(
@@ -35,11 +35,12 @@ fun MarkdownText(
     modifier: Modifier = Modifier,
 ) {
     val blocks = remember(text) { markdownBlocks(text) }
+    val palette = LocalChatPalette.current
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
         blocks.forEach { block ->
             when (block) {
                 is MdBlock.Heading -> Text(
-                    text = inlineMarkdown(block.text),
+                    text = inlineMarkdown(block.text, palette.codeBackground),
                     color = color,
                     style = when (block.level) {
                         1 -> MaterialTheme.typography.headlineSmall
@@ -50,20 +51,20 @@ fun MarkdownText(
                 is MdBlock.Bullet -> Row(modifier = Modifier.fillMaxWidth()) {
                     Text(if (block.ordered) "${block.marker} " else "• ", color = color)
                     Text(
-                        text = inlineMarkdown(block.text),
+                        text = inlineMarkdown(block.text, palette.codeBackground),
                         color = color,
                         style = MaterialTheme.typography.bodyLarge,
                         modifier = Modifier.weight(1f),
                     )
                 }
                 is MdBlock.Quote -> Text(
-                    text = inlineMarkdown(block.text),
-                    color = Muted,
+                    text = inlineMarkdown(block.text, palette.codeBackground),
+                    color = palette.muted,
                     style = MaterialTheme.typography.bodyLarge.copy(fontStyle = FontStyle.Italic),
                     modifier = Modifier.padding(start = 10.dp),
                 )
                 is MdBlock.Code -> Surface(
-                    color = Color(0xFF161914),
+                    color = palette.codeBackground,
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
@@ -76,12 +77,12 @@ fun MarkdownText(
                     )
                 }
                 is MdBlock.Paragraph -> Text(
-                    text = inlineMarkdown(block.text),
+                    text = inlineMarkdown(block.text, palette.codeBackground),
                     color = color,
                     style = MaterialTheme.typography.bodyLarge,
                 )
                 is MdBlock.Rule -> HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-                is MdBlock.Table -> MarkdownTable(block.rows, color)
+                is MdBlock.Table -> MarkdownTable(block.rows, color, palette.codeBackground, palette.tableHeader)
             }
         }
     }
@@ -98,10 +99,15 @@ private sealed interface MdBlock {
 }
 
 @Composable
-private fun MarkdownTable(rows: List<List<String>>, color: Color) {
+private fun MarkdownTable(
+    rows: List<List<String>>,
+    color: Color,
+    background: Color,
+    headerBackground: Color,
+) {
     val columns = rows.maxOf { it.size }
     Surface(
-        color = Color(0xFF161914),
+        color = background,
         shape = RoundedCornerShape(10.dp),
         modifier = Modifier.fillMaxWidth(),
     ) {
@@ -113,14 +119,14 @@ private fun MarkdownTable(rows: List<List<String>>, color: Color) {
                 }
                 Row(
                     modifier = if (rowIndex == 0) {
-                        Modifier.background(Color(0xFF22261E))
+                        Modifier.background(headerBackground)
                     } else {
                         Modifier
                     },
                 ) {
                     cells.forEach { cell ->
                         Text(
-                            text = inlineMarkdown(cell),
+                            text = inlineMarkdown(cell, background),
                             color = color,
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = if (rowIndex == 0) FontWeight.SemiBold else FontWeight.Normal,
@@ -255,7 +261,7 @@ private fun splitCells(line: String): List<String> {
 
 private val separatorCell = Regex("^:?-{3,}:?$")
 
-private fun inlineMarkdown(source: String): AnnotatedString = buildAnnotatedString {
+private fun inlineMarkdown(source: String, codeBackground: Color): AnnotatedString = buildAnnotatedString {
     var index = 0
     while (index < source.length) {
         val marker = markerAt(source, index)
@@ -281,7 +287,7 @@ private fun inlineMarkdown(source: String): AnnotatedString = buildAnnotatedStri
                 pushStyle(
                     SpanStyle(
                         fontFamily = FontFamily.Monospace,
-                        background = Color(0xFF161914),
+                        background = codeBackground,
                     ),
                 )
                 append(body)
@@ -289,17 +295,17 @@ private fun inlineMarkdown(source: String): AnnotatedString = buildAnnotatedStri
             }
             "**", "__" -> {
                 pushStyle(SpanStyle(fontWeight = FontWeight.Bold))
-                append(inlineMarkdown(body))
+                append(inlineMarkdown(body, codeBackground))
                 pop()
             }
             "*", "_" -> {
                 pushStyle(SpanStyle(fontStyle = FontStyle.Italic))
-                append(inlineMarkdown(body))
+                append(inlineMarkdown(body, codeBackground))
                 pop()
             }
             "~~" -> {
                 pushStyle(SpanStyle(textDecoration = TextDecoration.LineThrough))
-                append(inlineMarkdown(body))
+                append(inlineMarkdown(body, codeBackground))
                 pop()
             }
         }

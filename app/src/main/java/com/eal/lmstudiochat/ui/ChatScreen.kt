@@ -71,6 +71,8 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -79,10 +81,7 @@ import com.eal.lmstudiochat.data.ChatMessage
 import com.eal.lmstudiochat.data.ChatSummary
 import com.eal.lmstudiochat.data.RemoteModel
 import com.eal.lmstudiochat.data.Role
-import com.eal.lmstudiochat.ui.theme.AssistantBubble
-import com.eal.lmstudiochat.ui.theme.Danger
-import com.eal.lmstudiochat.ui.theme.Muted
-import com.eal.lmstudiochat.ui.theme.UserBubble
+import com.eal.lmstudiochat.ui.theme.LocalChatPalette
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import java.io.File
@@ -104,6 +103,7 @@ fun ChatScreen(
     val busy by viewModel.busy.collectAsState()
     val status by viewModel.status.collectAsState()
     val snackbar = remember { SnackbarHostState() }
+    val palette = LocalChatPalette.current
     val scope = rememberCoroutineScope()
     var draft by remember { mutableStateOf("") }
     var pendingImage by remember { mutableStateOf<Uri?>(null) }
@@ -147,7 +147,7 @@ fun ChatScreen(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 style = MaterialTheme.typography.labelMedium,
-                                color = Muted,
+                                color = palette.muted,
                             )
                         }
                         DropdownMenu(expanded = modelMenu, onDismissRequest = { modelMenu = false }) {
@@ -251,7 +251,7 @@ fun ChatScreen(
             ) {
                 Text(
                     "Напишите сообщение или прикрепите изображение. Имя, инструкции, адрес и API-key — в настройках.",
-                    color = Muted,
+                    color = palette.muted,
                     style = MaterialTheme.typography.bodyLarge,
                 )
             }
@@ -275,6 +275,7 @@ fun ChatScreen(
                         message = message,
                         userName = settings.userName,
                         showReasoning = settings.showReasoning,
+                        palette = palette,
                         waiting = waiting,
                         onCopy = {
                             scope.launch { snackbar.showSnackbar("Скопировано") }
@@ -293,6 +294,7 @@ private fun MessageBubble(
     userName: String,
     showReasoning: Boolean,
     waiting: Boolean,
+    palette: com.eal.lmstudiochat.ui.theme.ChatPalette,
     onCopy: () -> Unit,
 ) {
     val mine = message.role == Role.User
@@ -302,13 +304,13 @@ private fun MessageBubble(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = if (mine) Alignment.End else Alignment.Start,
     ) {
-        Text(label, color = Muted, style = MaterialTheme.typography.labelSmall)
+        Text(label, color = palette.muted, style = MaterialTheme.typography.labelSmall)
         Spacer(Modifier.height(4.dp))
         Surface(
             color = when {
-                message.error -> Danger.copy(alpha = 0.18f)
-                mine -> UserBubble
-                else -> AssistantBubble
+                message.error -> palette.danger.copy(alpha = 0.18f)
+                mine -> palette.userBubble
+                else -> palette.assistantBubble
             },
             shape = RoundedCornerShape(18.dp),
             modifier = Modifier
@@ -339,7 +341,7 @@ private fun MessageBubble(
                 if (!mine && showReasoning && message.reasoning.isNotBlank()) {
                     Text(
                         message.reasoning,
-                        color = Muted,
+                        color = palette.muted,
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
@@ -359,7 +361,7 @@ private fun MessageBubble(
                 if (message.truncated) {
                     Text(
                         "Ответ обрезан по лимиту токенов",
-                        color = Muted,
+                        color = palette.muted,
                         style = MaterialTheme.typography.labelSmall,
                     )
                 }
@@ -379,6 +381,9 @@ private fun Composer(
     onSend: () -> Unit,
     onStop: () -> Unit,
 ) {
+    val palette = LocalChatPalette.current
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
     Surface(tonalElevation = 2.dp) {
         Column(
             Modifier
@@ -400,7 +405,7 @@ private fun Composer(
                     Text(
                         "Изображение будет отправлено с сообщением",
                         modifier = Modifier.padding(start = 12.dp).weight(1f),
-                        color = Muted,
+                        color = palette.muted,
                         style = MaterialTheme.typography.bodySmall,
                     )
                     IconButton(onClick = onClearImage) {
@@ -417,6 +422,7 @@ private fun Composer(
                     onValueChange = onDraft,
                     modifier = Modifier.weight(1f),
                     placeholder = { Text("Сообщение") },
+                    minLines = 1,
                     maxLines = 6,
                 )
                 if (busy) {
@@ -425,7 +431,11 @@ private fun Composer(
                     }
                 } else {
                     IconButton(
-                        onClick = onSend,
+                        onClick = {
+                            onSend()
+                            focusManager.clearFocus(force = true)
+                            keyboard?.hide()
+                        },
                         enabled = draft.isNotBlank() || pendingImage != null,
                     ) {
                         Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Отправить")
@@ -462,6 +472,7 @@ private fun HistorySheet(
     onDelete: (String) -> Unit,
 ) {
     val formatter = remember { SimpleDateFormat("d MMM, HH:mm", Locale("ru")) }
+    val palette = LocalChatPalette.current
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Text(
             "История чатов",
@@ -472,7 +483,7 @@ private fun HistorySheet(
             Text(
                 "Пока нет сохранённых чатов",
                 modifier = Modifier.padding(20.dp),
-                color = Muted,
+                color = palette.muted,
             )
         }
         LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 480.dp)) {
@@ -501,7 +512,7 @@ private fun HistorySheet(
                             },
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            color = Muted,
+                            color = palette.muted,
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }

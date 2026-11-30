@@ -24,6 +24,7 @@ class SettingsRepository(private val context: Context) {
             prefs[MODEL] = settings.model.trim()
             prefs[SHOW_REASONING] = settings.showReasoning
             prefs[MAX_TOKENS] = settings.maxTokens.coerceIn(64, 32768)
+            prefs[THEME_MODE] = settings.themeMode.name
         }
     }
 
@@ -37,6 +38,7 @@ class SettingsRepository(private val context: Context) {
             prefs[MODEL] = next.model.trim()
             prefs[SHOW_REASONING] = next.showReasoning
             prefs[MAX_TOKENS] = next.maxTokens.coerceIn(64, 32768)
+            prefs[THEME_MODE] = next.themeMode.name
         }
     }
 
@@ -48,6 +50,7 @@ class SettingsRepository(private val context: Context) {
         model = this[MODEL] ?: "",
         showReasoning = this[SHOW_REASONING] ?: true,
         maxTokens = this[MAX_TOKENS] ?: AppSettings.DEFAULT_MAX_TOKENS,
+        themeMode = ThemeMode.fromStored(this[THEME_MODE]),
     )
 
     private companion object {
@@ -58,5 +61,6 @@ class SettingsRepository(private val context: Context) {
         val MODEL = stringPreferencesKey("model")
         val SHOW_REASONING = booleanPreferencesKey("show_reasoning")
         val MAX_TOKENS = intPreferencesKey("max_tokens")
+        val THEME_MODE = stringPreferencesKey("theme_mode")
     }
 }

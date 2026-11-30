@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.CreationExtras
 import com.eal.lmstudiochat.LmApplication
 import com.eal.lmstudiochat.data.AppSettings
+import com.eal.lmstudiochat.data.ThemeMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -29,6 +30,12 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     init {
         viewModelScope.launch {
             _settings.value = app.settingsRepository.settings.first()
+        }
+    }
+
+    fun setTheme(mode: ThemeMode) {
+        viewModelScope.launch {
+            app.settingsRepository.update { it.copy(themeMode = mode) }
         }
     }
 

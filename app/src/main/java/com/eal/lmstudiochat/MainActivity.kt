@@ -5,10 +5,13 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import com.eal.lmstudiochat.data.AppSettings
 import com.eal.lmstudiochat.ui.ChatScreen
 import com.eal.lmstudiochat.ui.ChatViewModel
 import com.eal.lmstudiochat.ui.SettingsScreen
@@ -20,7 +23,9 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            LmTheme {
+            val app = application as LmApplication
+            val settings by app.settingsRepository.settings.collectAsState(initial = AppSettings())
+            LmTheme(mode = settings.themeMode) {
                 AppNav()
             }
         }
@@ -47,6 +52,7 @@ private fun AppNav() {
                     model.save(draft)
                     nav.popBackStack()
                 },
+                onTheme = model::setTheme,
             )
         }
     }
