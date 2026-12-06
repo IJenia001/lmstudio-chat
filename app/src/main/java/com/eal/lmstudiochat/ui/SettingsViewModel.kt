@@ -24,6 +24,9 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     private val _testing = MutableStateFlow(false)
     val testing: StateFlow<Boolean> = _testing
 
+    private val _unloading = MutableStateFlow(false)
+    val unloading: StateFlow<Boolean> = _unloading
+
     private val _notice = MutableStateFlow<String?>(null)
     val notice: StateFlow<String?> = _notice
 
@@ -44,6 +47,29 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
             app.settingsRepository.save(draft)
             _settings.value = app.settingsRepository.settings.first()
             _notice.value = "Сохранено"
+        }
+    }
+
+    fun unloadAll(draft: AppSettings) {
+        viewModelScope.launch {
+            _unloading.value = true
+            _notice.value = null
+            app.settingsRepository.save(draft)
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    app.client.unloadAll(draft.baseUrl, draft.apiKey)
+                }
+            }.onSuccess { count ->
+                _notice.value = if (count == 0) {
+                    "Загруженных моделей нет"
+                } else {
+                    "Выгружено моделей: $count"
+                }
+                _settings.value = app.settingsRepository.settings.first()
+            }.onFailure { error ->
+                _notice.value = error.message ?: "Не удалось выгрузить модели"
+            }
+            _unloading.value = false
         }
     }
 

@@ -103,6 +103,7 @@ fun ChatScreen(
     val busy by viewModel.busy.collectAsState()
     val status by viewModel.status.collectAsState()
     val snackbar = remember { SnackbarHostState() }
+    LaunchedEffect(Unit) { viewModel.refreshModels() }
     val palette = LocalChatPalette.current
     val scope = rememberCoroutineScope()
     var draft by remember { mutableStateOf("") }

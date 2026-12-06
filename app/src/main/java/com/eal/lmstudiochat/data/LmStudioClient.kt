@@ -46,6 +46,36 @@ class LmStudioClient {
         return parseOpenAiModels(openai)
     }
 
+    /** Unloads every loaded instance. LM Studio unloads one instance per request. */
+    fun unloadAll(baseUrl: String, apiKey: String): Int {
+        val root = normalizeBaseUrl(baseUrl)
+        if (root.isBlank()) throw LmException("Укажите адрес сервера")
+        val native = getJson(root, apiKey, "/api/v1/models")
+        if (!native.has("models")) throw LmException("Сервер не поддерживает выгрузку моделей")
+        val ids = loadedInstanceIds(native)
+        if (ids.isEmpty()) return 0
+        var unloaded = 0
+        var lastError: String? = null
+        for (id in ids) {
+            val body = JSONObject().put("instance_id", id).toString().toRequestBody(JSON)
+            val request = Request.Builder()
+                .url("$root/api/v1/models/unload")
+                .header("Authorization", "Bearer ${apiKey.trim()}")
+                .post(body)
+                .build()
+            shortHttp.newCall(request).execute().use { response ->
+                val text = response.body?.string().orEmpty()
+                if (response.isSuccessful) {
+                    unloaded += 1
+                } else {
+                    lastError = errorMessage(text, response.code)
+                }
+            }
+        }
+        if (unloaded == 0) throw LmException(lastError ?: "Не удалось выгрузить модели")
+        return unloaded
+    }
+
     suspend fun streamChat(
         settings: AppSettings,
         history: List<ChatMessage>,
@@ -245,6 +275,19 @@ class LmStudioClient {
                 for (i in 0 until content.length()) parts.put(content.get(i))
             }
             else -> parts.put(JSONObject().put("type", "text").put("text", content.toString()))
+        }
+    }
+
+    private fun loadedInstanceIds(json: JSONObject): List<String> {
+        val models = json.optJSONArray("models") ?: return emptyList()
+        return buildList {
+            for (i in 0 until models.length()) {
+                val instances = models.optJSONObject(i)?.optJSONArray("loaded_instances") ?: continue
+                for (j in 0 until instances.length()) {
+                    val id = instances.optJSONObject(j)?.optString("id").orEmpty()
+                    if (id.isNotBlank()) add(id)
+                }
+            }
         }
     }
 

@@ -56,6 +56,7 @@ fun SettingsScreen(
 ) {
     val loaded by viewModel.settings.collectAsState()
     val testing by viewModel.testing.collectAsState()
+    val unloading by viewModel.unloading.collectAsState()
     val notice by viewModel.notice.collectAsState()
     val initial = loaded
     val leave = remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -89,11 +90,13 @@ fun SettingsScreen(
         SettingsForm(
             initial = initial,
             testing = testing,
+            unloading = unloading,
             notice = notice,
             modifier = Modifier.padding(padding),
             onBack = onBack,
             onSave = viewModel::save,
             onTest = viewModel::test,
+            onUnload = viewModel::unloadAll,
             onTheme = onTheme,
             onBindBack = { leave.value = it },
         )
@@ -105,11 +108,13 @@ fun SettingsScreen(
 private fun SettingsForm(
     initial: AppSettings,
     testing: Boolean,
+    unloading: Boolean,
     notice: String?,
     modifier: Modifier,
     onBack: (AppSettings) -> Unit,
     onSave: (AppSettings) -> Unit,
     onTest: (AppSettings) -> Unit,
+    onUnload: (AppSettings) -> Unit,
     onTheme: (ThemeMode) -> Unit,
     onBindBack: (() -> Unit) -> Unit,
 ) {
@@ -222,13 +227,21 @@ private fun SettingsForm(
         notice?.let {
             Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyMedium)
         }
+        val busy = testing || unloading
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Button(onClick = { onSave(draft()) }, enabled = !testing) {
+            Button(onClick = { onSave(draft()) }, enabled = !busy) {
                 Text("Сохранить")
             }
-            OutlinedButton(onClick = { onTest(draft()) }, enabled = !testing) {
+            OutlinedButton(onClick = { onTest(draft()) }, enabled = !busy) {
                 Text(if (testing) "Проверка…" else "Проверить связь")
             }
+        }
+        OutlinedButton(
+            onClick = { onUnload(draft()) },
+            enabled = !busy,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(if (unloading) "Выгрузка…" else "Выгрузить все модели")
         }
         Spacer(Modifier.height(8.dp))
         OutlinedButton(onClick = { onBack(draft()) }, modifier = Modifier.fillMaxWidth()) {
