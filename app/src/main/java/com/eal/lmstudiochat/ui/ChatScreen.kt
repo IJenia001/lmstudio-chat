@@ -340,8 +340,8 @@ private fun MessageBubble(
                     )
                 }
                 if (!mine && showReasoning && message.reasoning.isNotBlank()) {
-                    Text(
-                        message.reasoning,
+                    MarkdownText(
+                        text = message.reasoning,
                         color = palette.muted,
                         style = MaterialTheme.typography.bodySmall,
                     )

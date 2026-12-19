@@ -15,7 +15,7 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.coroutineContext
 
-class LmException(message: String) : Exception(message)
+class LmException(message: String, val retryable: Boolean = false) : Exception(message)
 
 data class StreamPiece(
     val content: String = "",
@@ -26,14 +26,23 @@ data class StreamPiece(
 class LmStudioClient {
     private val http = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(0, TimeUnit.MILLISECONDS)
+        // Tokens must keep arriving. A socket left half-open after the computer sleeps
+        // otherwise blocks the reply forever, because a zero timeout never fires.
+        .readTimeout(5, TimeUnit.MINUTES)
         .writeTimeout(60, TimeUnit.SECONDS)
         .callTimeout(0, TimeUnit.MILLISECONDS)
+        .retryOnConnectionFailure(true)
         .build()
 
     private val shortHttp = http.newBuilder()
         .readTimeout(30, TimeUnit.SECONDS)
         .callTimeout(40, TimeUnit.SECONDS)
+        .build()
+
+    private val probeHttp = http.newBuilder()
+        .connectTimeout(5, TimeUnit.SECONDS)
+        .readTimeout(8, TimeUnit.SECONDS)
+        .callTimeout(10, TimeUnit.SECONDS)
         .build()
 
     fun listModels(baseUrl: String, apiKey: String): List<RemoteModel> {
@@ -88,16 +97,69 @@ class LmStudioClient {
 
         val withImages = history.any { it.imagePath != null }
         var emitted = false
+        awaitServer(root, settings.apiKey)
         try {
             postChat(root, settings, history, imageDataUrl, rawBase64 = false) { piece ->
                 emitted = true
                 onPiece(piece)
             }
         } catch (error: LmException) {
-            val retry = !emitted && withImages &&
+            val imageRetry = !emitted && withImages &&
                 error.message.orEmpty().contains("base64", ignoreCase = true)
-            if (!retry) throw error
-            postChat(root, settings, history, imageDataUrl, rawBase64 = true, onPiece)
+            if (imageRetry) {
+                postChat(root, settings, history, imageDataUrl, rawBase64 = true, onPiece)
+                return
+            }
+            if (!emitted && error.retryable) {
+                http.connectionPool.evictAll()
+                awaitServer(root, settings.apiKey)
+                postChat(root, settings, history, imageDataUrl, rawBase64 = false) { piece ->
+                    emitted = true
+                    onPiece(piece)
+                }
+                return
+            }
+            throw error
+        }
+    }
+
+    /**
+     * After the computer wakes, pooled sockets are often already dead.
+     * A short probe fails quickly instead of leaving the chat on the spinner.
+     */
+    private suspend fun awaitServer(root: String, apiKey: String) = withContext(Dispatchers.IO) {
+        http.connectionPool.evictAll()
+        var last: Exception? = null
+        repeat(4) { attempt ->
+            try {
+                probe(root, apiKey)
+                return@withContext
+            } catch (error: Exception) {
+                last = error
+                if (attempt < 3) Thread.sleep(1_500)
+            }
+        }
+        val detail = last?.message?.takeIf { it.isNotBlank() }
+        throw LmException(
+            detail ?: "Сервер не отвечает. Проверьте, что компьютер вышел из сна и LM Studio запущен.",
+        )
+    }
+
+    private fun probe(root: String, apiKey: String) {
+        val request = Request.Builder()
+            .url("$root/api/v1/models")
+            .header("Authorization", "Bearer ${apiKey.trim()}")
+            .header("Connection", "close")
+            .get()
+            .build()
+        probeHttp.newCall(request).execute().use { response ->
+            if (response.isSuccessful) return
+            val text = response.body?.string().orEmpty()
+            if (response.code == 404) {
+                getJson(root, apiKey, "/v1/models")
+                return
+            }
+            throw LmException(errorMessage(text, response.code))
         }
     }
 
@@ -123,6 +185,7 @@ class LmStudioClient {
             .url("$root/v1/chat/completions")
             .header("Authorization", "Bearer ${settings.apiKey.trim()}")
             .header("Accept", "text/event-stream")
+            .header("Connection", "close")
             .post(payload.toString().toRequestBody(JSON))
             .build()
 
@@ -159,7 +222,7 @@ class LmStudioClient {
             }
         } catch (error: IOException) {
             if (!isActive) throw CancellationException("Запрос остановлен")
-            throw LmException(error.message ?: "Сеть недоступна")
+            throw LmException(networkMessage(error), retryable = true)
         }
     }
 
@@ -334,6 +397,14 @@ class LmStudioClient {
             reasoning = payload.stringOrEmpty("reasoning_content"),
             finishReason = choice?.stringOrEmpty("finish_reason")?.ifBlank { null },
         )
+    }
+
+    private fun networkMessage(error: IOException): String {
+        val raw = error.message.orEmpty()
+        if (raw.contains("timeout", ignoreCase = true) || raw.contains("timed out", ignoreCase = true)) {
+            return "Сервер не ответил вовремя. Проверьте, что компьютер вышел из сна и LM Studio запущен."
+        }
+        return raw.ifBlank { "Сеть недоступна" }
     }
 
     private fun errorMessage(body: String, code: Int): String {
