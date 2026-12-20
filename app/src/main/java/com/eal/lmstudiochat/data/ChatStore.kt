@@ -138,6 +138,8 @@ class ChatStore(private val context: Context) {
                     text = item.optString("text"),
                     reasoning = item.optString("reasoning"),
                     imagePath = item.optString("imagePath").ifBlank { null },
+                    attachmentName = item.optString("attachmentName").ifBlank { null },
+                    attachmentText = item.optString("attachmentText").ifBlank { null },
                     error = item.optBoolean("error"),
                     truncated = item.optBoolean("truncated"),
                 ),
@@ -155,6 +157,8 @@ class ChatStore(private val context: Context) {
                     .put("text", message.text)
                     .put("reasoning", message.reasoning)
                     .put("imagePath", message.imagePath ?: "")
+                    .put("attachmentName", message.attachmentName ?: "")
+                    .put("attachmentText", message.attachmentText ?: "")
                     .put("error", message.error)
                     .put("truncated", message.truncated),
             )
@@ -168,6 +172,8 @@ fun chatTitle(messages: List<ChatMessage>): String {
     val text = firstUser.text.trim().replace(Regex("\\s+"), " ")
     if (text.isNotEmpty()) return text.take(48)
     if (firstUser.imagePath != null) return "Изображение"
+    val fileName = firstUser.attachmentName?.trim().orEmpty()
+    if (fileName.isNotEmpty()) return fileName.take(48)
     return "Новый чат"
 }
 

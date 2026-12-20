@@ -260,7 +260,7 @@ class LmStudioClient {
                 val dataUrl = imageDataUrl(image)
                 val url = if (rawBase64) dataUrl.substringAfter("base64,", dataUrl) else dataUrl
                 val parts = JSONArray()
-                val text = message.text.ifBlank { "Посмотри на изображение." }
+                val text = message.promptText().ifBlank { "Посмотри на изображение." }
                 parts.put(JSONObject().put("type", "text").put("text", text))
                 parts.put(
                     JSONObject()
@@ -270,7 +270,7 @@ class LmStudioClient {
                 messages.put(JSONObject().put("role", role).put("content", parts))
             } else {
                 val content = when (message.role) {
-                    Role.User -> message.text
+                    Role.User -> message.promptText()
                     Role.Assistant -> message.text.ifBlank { message.reasoning }
                 }
                 if (content.isBlank()) return@forEach

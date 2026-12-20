@@ -8,9 +8,27 @@ data class ChatMessage(
     val text: String,
     val reasoning: String = "",
     val imagePath: String? = null,
+    val attachmentName: String? = null,
+    val attachmentText: String? = null,
     val error: Boolean = false,
     val truncated: Boolean = false,
-)
+) {
+    fun promptText(): String {
+        val fileText = attachmentText?.trim().orEmpty()
+        val spoken = text.trim()
+        if (fileText.isEmpty()) return spoken
+        return buildString {
+            append("Содержимое файла ")
+            append(attachmentName?.ifBlank { null } ?: "файл")
+            append(":\n\n")
+            append(fileText)
+            if (spoken.isNotEmpty()) {
+                append("\n\n")
+                append(spoken)
+            }
+        }
+    }
+}
 
 enum class Role {
     User,

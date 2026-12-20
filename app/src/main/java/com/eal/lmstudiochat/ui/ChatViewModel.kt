@@ -96,9 +96,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun send(text: String, imageUri: Uri?) {
+    fun send(text: String, imageUri: Uri?, fileUri: Uri? = null) {
         val trimmed = text.trim()
-        if (trimmed.isEmpty() && imageUri == null) return
+        if (trimmed.isEmpty() && imageUri == null && fileUri == null) return
         if (_activeChatId.value.isBlank()) return
         if (generation?.isActive == true) return
 
@@ -122,10 +122,24 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 return@launch
             }
 
+            val document = try {
+                if (fileUri == null) {
+                    null
+                } else {
+                    withContext(Dispatchers.IO) { app.documents.read(fileUri) }
+                }
+            } catch (error: Exception) {
+                _busy.value = false
+                _status.value = error.message ?: "Не удалось прочитать файл"
+                return@launch
+            }
+
             val userMessage = ChatMessage(
                 role = Role.User,
                 text = trimmed,
                 imagePath = imagePath,
+                attachmentName = document?.name,
+                attachmentText = document?.text,
             )
             val assistant = ChatMessage(role = Role.Assistant, text = "")
             val history = _messages.value + userMessage

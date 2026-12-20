@@ -3,7 +3,9 @@ package com.eal.lmstudiochat.ui
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
 import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
+import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
@@ -108,6 +110,9 @@ fun ChatScreen(
     val scope = rememberCoroutineScope()
     var draft by remember { mutableStateOf("") }
     var pendingImage by remember { mutableStateOf<Uri?>(null) }
+    var pendingFile by remember { mutableStateOf<Uri?>(null) }
+    var pendingFileName by remember { mutableStateOf<String?>(null) }
+    var attachMenu by remember { mutableStateOf(false) }
     var modelMenu by remember { mutableStateOf(false) }
     var historyOpen by remember { mutableStateOf(false) }
     var followTail by remember { mutableStateOf(true) }
@@ -125,6 +130,13 @@ fun ChatScreen(
     }
     val picker = rememberLauncherForActivityResult(PickVisualMedia()) { uri ->
         if (uri != null) pendingImage = uri
+    }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val filePicker = rememberLauncherForActivityResult(OpenDocument()) { uri ->
+        if (uri != null) {
+            pendingFile = uri
+            pendingFileName = documentName(context, uri)
+        }
     }
 
     LaunchedEffect(status) {
@@ -195,16 +207,30 @@ fun ChatScreen(
                 draft = draft,
                 onDraft = { draft = it },
                 pendingImage = pendingImage,
+                pendingFileName = pendingFileName,
+                attachMenu = attachMenu,
+                onAttachMenu = { attachMenu = it },
                 onClearImage = { pendingImage = null },
+                onClearFile = {
+                    pendingFile = null
+                    pendingFileName = null
+                },
                 busy = busy,
-                onAttach = {
+                onAttachPhoto = {
+                    attachMenu = false
                     picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly))
+                },
+                onAttachFile = {
+                    attachMenu = false
+                    filePicker.launch(DOCUMENT_TYPES)
                 },
                 onSend = {
                     followTail = true
-                    viewModel.send(draft, pendingImage)
+                    viewModel.send(draft, pendingImage, pendingFile)
                     draft = ""
                     pendingImage = null
+                    pendingFile = null
+                    pendingFileName = null
                 },
                 onStop = viewModel::stop,
             )
@@ -251,7 +277,7 @@ fun ChatScreen(
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    "Напишите сообщение или прикрепите изображение. Имя, инструкции, адрес и API-key — в настройках.",
+                    "Напишите сообщение или прикрепите изображение либо файл txt, pdf, docx, epub или fb2. Имя, инструкции, адрес и API-key — в настройках.",
                     color = palette.muted,
                     style = MaterialTheme.typography.bodyLarge,
                 )
@@ -328,6 +354,13 @@ private fun MessageBubble(
                 ),
         ) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                message.attachmentName?.let { name ->
+                    Text(
+                        name,
+                        color = palette.muted,
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                }
                 message.imagePath?.let { path ->
                     Image(
                         painter = rememberAsyncImagePainter(File(path)),
@@ -376,9 +409,14 @@ private fun Composer(
     draft: String,
     onDraft: (String) -> Unit,
     pendingImage: Uri?,
+    pendingFileName: String?,
+    attachMenu: Boolean,
+    onAttachMenu: (Boolean) -> Unit,
     onClearImage: () -> Unit,
+    onClearFile: () -> Unit,
     busy: Boolean,
-    onAttach: () -> Unit,
+    onAttachPhoto: () -> Unit,
+    onAttachFile: () -> Unit,
     onSend: () -> Unit,
     onStop: () -> Unit,
 ) {
@@ -393,6 +431,21 @@ private fun Composer(
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            if (pendingFileName != null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.AttachFile, contentDescription = null)
+                    Text(
+                        pendingFileName,
+                        modifier = Modifier.padding(start = 12.dp).weight(1f),
+                        color = palette.muted,
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 2,
+                    )
+                    IconButton(onClick = onClearFile) {
+                        Icon(Icons.Filled.Close, contentDescription = "Убрать файл")
+                    }
+                }
+            }
             if (pendingImage != null) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Image(
@@ -415,8 +468,20 @@ private fun Composer(
                 }
             }
             Row(verticalAlignment = Alignment.Bottom) {
-                IconButton(onClick = onAttach, enabled = !busy) {
-                    Icon(Icons.Filled.Image, contentDescription = "Прикрепить изображение")
+                Box {
+                    IconButton(onClick = { onAttachMenu(true) }, enabled = !busy) {
+                        Icon(Icons.Filled.AttachFile, contentDescription = "Прикрепить")
+                    }
+                    DropdownMenu(expanded = attachMenu, onDismissRequest = { onAttachMenu(false) }) {
+                        DropdownMenuItem(
+                            text = { Text("Фото") },
+                            onClick = onAttachPhoto,
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Файл txt, pdf, docx, epub, fb2") },
+                            onClick = onAttachFile,
+                        )
+                    }
                 }
                 OutlinedTextField(
                     value = draft,
@@ -437,7 +502,7 @@ private fun Composer(
                             focusManager.clearFocus(force = true)
                             keyboard?.hide()
                         },
-                        enabled = draft.isNotBlank() || pendingImage != null,
+                        enabled = draft.isNotBlank() || pendingImage != null || pendingFileName != null,
                     ) {
                         Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Отправить")
                     }
@@ -445,6 +510,30 @@ private fun Composer(
             }
         }
     }
+}
+
+private val DOCUMENT_TYPES = arrayOf(
+    "text/plain",
+    "application/pdf",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "application/epub+zip",
+    "application/x-fictionbook+xml",
+    "application/xml",
+    "text/xml",
+    "application/octet-stream",
+)
+
+private fun documentName(context: android.content.Context, uri: Uri): String {
+    context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+        if (cursor.moveToFirst()) {
+            val index = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+            if (index >= 0) {
+                val name = cursor.getString(index)
+                if (!name.isNullOrBlank()) return name
+            }
+        }
+    }
+    return uri.lastPathSegment?.substringAfterLast('/') ?: "файл"
 }
 
 private suspend fun LazyListState.revealEnd() {
