@@ -168,10 +168,15 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         }
                     }
                 }
+                val contextLength = _models.value.firstOrNull { it.id == settings.model }?.contextLength ?: 0
+                if ((document?.text?.length ?: 0) / 2 > (if (contextLength >= 2048) contextLength else 8192) / 2) {
+                    _status.value = "Файл длиннее контекста модели, в запрос войдёт только часть"
+                }
                 client.streamChat(
                     settings = settings,
                     history = history,
                     imageDataUrl = chatStore::imageDataUrl,
+                    contextLength = contextLength,
                 ) { piece ->
                     accText += piece.content
                     accReason += piece.reasoning

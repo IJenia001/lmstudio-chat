@@ -40,6 +40,7 @@ data class RemoteModel(
     val name: String,
     val vision: Boolean,
     val loaded: Boolean,
+    val contextLength: Int = 0,
 )
 
 data class StoredChat(

@@ -89,6 +89,7 @@ class LmStudioClient {
         settings: AppSettings,
         history: List<ChatMessage>,
         imageDataUrl: (String) -> String,
+        contextLength: Int = 0,
         onPiece: suspend (StreamPiece) -> Unit,
     ) {
         val root = normalizeBaseUrl(settings.baseUrl)
@@ -99,7 +100,7 @@ class LmStudioClient {
         var emitted = false
         awaitServer(root, settings.apiKey)
         try {
-            postChat(root, settings, history, imageDataUrl, rawBase64 = false) { piece ->
+            postChat(root, settings, history, imageDataUrl, rawBase64 = false, contextLength) { piece ->
                 emitted = true
                 onPiece(piece)
             }
@@ -107,13 +108,13 @@ class LmStudioClient {
             val imageRetry = !emitted && withImages &&
                 error.message.orEmpty().contains("base64", ignoreCase = true)
             if (imageRetry) {
-                postChat(root, settings, history, imageDataUrl, rawBase64 = true, onPiece)
+                postChat(root, settings, history, imageDataUrl, rawBase64 = true, contextLength, onPiece)
                 return
             }
             if (!emitted && error.retryable) {
                 http.connectionPool.evictAll()
                 awaitServer(root, settings.apiKey)
-                postChat(root, settings, history, imageDataUrl, rawBase64 = false) { piece ->
+                postChat(root, settings, history, imageDataUrl, rawBase64 = false, contextLength) { piece ->
                     emitted = true
                     onPiece(piece)
                 }
@@ -169,14 +170,20 @@ class LmStudioClient {
         history: List<ChatMessage>,
         imageDataUrl: (String) -> String,
         rawBase64: Boolean,
+        contextLength: Int,
         onPiece: suspend (StreamPiece) -> Unit,
     ) = withContext(Dispatchers.IO) {
+        val sized = sizeRequest(
+            messagesJson(settings, history, imageDataUrl, rawBase64),
+            contextLength,
+            settings.maxTokens,
+        )
         val payload = JSONObject()
             .put("model", settings.model)
             .put("stream", true)
             .put("temperature", 0.7)
-            .put("max_tokens", settings.maxTokens.coerceIn(64, 32768))
-            .put("messages", messagesJson(settings, history, imageDataUrl, rawBase64))
+            .put("max_tokens", sized.maxTokens)
+            .put("messages", sized.messages)
         if (!settings.showReasoning) {
             payload.put("reasoning_effort", "none")
         }
@@ -341,6 +348,99 @@ class LmStudioClient {
         }
     }
 
+    private data class SizedRequest(val messages: JSONArray, val maxTokens: Int)
+
+    /**
+     * A long file plus the chat history can be larger than the loaded context.
+     * Ministral then fails inside its chat template instead of answering.
+     */
+    private fun sizeRequest(messages: JSONArray, contextLength: Int, requestedMaxTokens: Int): SizedRequest {
+        val context = if (contextLength >= 2048) contextLength else 8192
+        val requested = requestedMaxTokens.coerceIn(64, 32768)
+        val replyReserve = minOf(requested, maxOf(512, context / 3)).coerceAtMost(context - 512)
+        val promptBudget = (context - replyReserve - 128).coerceAtLeast(512)
+        val fitted = fitMessages(messages, promptBudget)
+        val reply = minOf(requested, (context - estimateMessages(fitted) - 64).coerceAtLeast(256))
+        return SizedRequest(fitted, reply)
+    }
+
+    private fun fitMessages(messages: JSONArray, budget: Int): JSONArray {
+        if (estimateMessages(messages) <= budget) return messages
+        val system = messages.optJSONObject(0)?.takeIf { it.optString("role") == "system" }
+        val start = if (system != null) 1 else 0
+        val dialog = (start until messages.length()).map { messages.getJSONObject(it) }
+        var used = system?.let { estimateMessage(it) } ?: 0
+        val kept = ArrayDeque<JSONObject>()
+        for (index in dialog.indices.reversed()) {
+            val message = dialog[index]
+            val cost = estimateMessage(message)
+            if (kept.isEmpty()) {
+                val room = (budget - used).coerceAtLeast(256)
+                val fitted = if (cost <= room) message else truncateMessage(message, room)
+                kept.addFirst(fitted)
+                used += estimateMessage(fitted)
+                continue
+            }
+            if (used + cost > budget) continue
+            kept.addFirst(message)
+            used += cost
+        }
+        while (kept.isNotEmpty() && kept.first().optString("role") != "user") {
+            used -= estimateMessage(kept.removeFirst())
+        }
+        val out = JSONArray()
+        system?.let { out.put(it) }
+        kept.forEach { out.put(it) }
+        return out
+    }
+
+    private fun truncateMessage(message: JSONObject, tokenBudget: Int): JSONObject {
+        val note = "\n\n[Текст обрезан: в контекст модели поместилась только часть.]"
+        val charBudget = (tokenBudget * 2 - note.length).coerceAtLeast(400)
+        val content = message.opt("content")
+        val shortened = when (content) {
+            is String -> content.take(charBudget) + note
+            is JSONArray -> JSONArray().apply {
+                for (index in 0 until content.length()) {
+                    val part = content.optJSONObject(index) ?: continue
+                    val text = part.optString("text")
+                    if (part.optString("type") == "text" && text.length > charBudget) {
+                        put(JSONObject(part.toString()).put("text", text.take(charBudget) + note))
+                    } else {
+                        put(part)
+                    }
+                }
+            }
+            else -> return message
+        }
+        return JSONObject().put("role", message.optString("role")).put("content", shortened)
+    }
+
+    private fun estimateMessages(messages: JSONArray): Int {
+        var total = 0
+        for (index in 0 until messages.length()) {
+            total += estimateMessage(messages.getJSONObject(index))
+        }
+        return total
+    }
+
+    private fun estimateMessage(message: JSONObject): Int {
+        val content = message.opt("content")
+        val chars = when (content) {
+            is String -> content.length
+            is JSONArray -> {
+                var sum = 0
+                for (index in 0 until content.length()) {
+                    val part = content.optJSONObject(index) ?: continue
+                    sum += if (part.optString("type") == "text") part.optString("text").length else 256
+                }
+                sum
+            }
+            else -> content?.toString()?.length ?: 0
+        }
+        return chars / 2 + 8
+    }
+
     private fun loadedInstanceIds(json: JSONObject): List<String> {
         val models = json.optJSONArray("models") ?: return emptyList()
         return buildList {
@@ -361,7 +461,11 @@ class LmStudioClient {
                 val item = array.optJSONObject(i) ?: continue
                 val id = item.optString("key")
                 if (item.optString("type") != "llm" || id.isBlank()) continue
-                val loaded = (item.optJSONArray("loaded_instances")?.length() ?: 0) > 0
+                val instances = item.optJSONArray("loaded_instances")
+                val loaded = (instances?.length() ?: 0) > 0
+                val loadedContext = instances?.optJSONObject(0)
+                    ?.optJSONObject("config")
+                    ?.optInt("context_length", 0) ?: 0
                 val vision = item.optJSONObject("capabilities")?.optBoolean("vision") == true
                 add(
                     RemoteModel(
@@ -369,6 +473,7 @@ class LmStudioClient {
                         name = item.optString("display_name").ifBlank { id },
                         vision = vision,
                         loaded = loaded,
+                        contextLength = if (loadedContext > 0) loadedContext else item.optInt("max_context_length", 0),
                     ),
                 )
             }
@@ -410,8 +515,11 @@ class LmStudioClient {
     private fun errorMessage(body: String, code: Int): String {
         val fromJson = runCatching {
             val json = JSONObject(body)
-            json.optJSONObject("error")?.stringOrEmpty("message")
-                ?: json.stringOrEmpty("message")
+            when (val error = json.opt("error")) {
+                is JSONObject -> error.stringOrEmpty("message")
+                is String -> error
+                else -> json.stringOrEmpty("message")
+            }
         }.getOrNull().orEmpty()
         if (fromJson.isNotBlank()) return readableError(fromJson)
         if (code == 401) return "Сервер отклонил API-key"
@@ -423,6 +531,11 @@ class LmStudioClient {
             .replace("\\r\\n", "\n")
             .replace("\\n", "\n")
             .replace("\\t", " ")
+        if (text.contains("exceeds the available context size", ignoreCase = true)) {
+            return "Запрос не помещается в контекст модели. Файл или история слишком длинные."
+        }
+        val jinja = Regex("Jinja Exception: ([^\"\\n]+)").find(text)?.groupValues?.get(1)?.trim()
+        if (!jinja.isNullOrBlank()) return jinja
         val errorLine = text.lineSequence()
             .map { it.trim().trim('"', '\'', ',', ' ') }
             .lastOrNull { it.startsWith("Error:") || it.contains("Exception:") }
