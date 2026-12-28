@@ -146,6 +146,10 @@ private fun MarkdownTable(
 }
 
 private val breakTag = Regex("(?i)<br\\s*/?>")
+private val headingPattern = Regex("^(#{1,6})\\s+(.+)$")
+private val bulletPattern = Regex("^([-*+])\\s+(.+)$")
+private val numberedPattern = Regex("^(\\d+)[.)]\\s+(.+)$")
+private val horizontalRulePattern = Regex("^([-*_])\\1{2,}$")
 
 private fun markdownBlocks(source: String): List<MdBlock> {
     val lines = source.replace("\r\n", "\n").replace(breakTag, "\n").split('\n')
@@ -180,21 +184,21 @@ private fun markdownBlocks(source: String): List<MdBlock> {
             index += 1
             continue
         }
-        val heading = Regex("^(#{1,6})\\s+(.+)$").find(trimmed)
+        val heading = headingPattern.find(trimmed)
         if (heading != null) {
             flushParagraph()
             blocks += MdBlock.Heading(heading.groupValues[1].length, heading.groupValues[2])
             index += 1
             continue
         }
-        val bullet = Regex("^([-*+])\\s+(.+)$").find(trimmed)
+        val bullet = bulletPattern.find(trimmed)
         if (bullet != null) {
             flushParagraph()
             blocks += MdBlock.Bullet(ordered = false, marker = "", text = bullet.groupValues[2])
             index += 1
             continue
         }
-        val numbered = Regex("^(\\d+)[.)]\\s+(.+)$").find(trimmed)
+        val numbered = numberedPattern.find(trimmed)
         if (numbered != null) {
             flushParagraph()
             blocks += MdBlock.Bullet(
@@ -236,7 +240,7 @@ private fun markdownBlocks(source: String): List<MdBlock> {
     return blocks.ifEmpty { listOf(MdBlock.Paragraph(source)) }
 }
 
-private fun isHorizontalRule(line: String): Boolean = line.matches(Regex("^([-*_])\\1{2,}$"))
+private fun isHorizontalRule(line: String): Boolean = horizontalRulePattern.matches(line)
 
 private fun isTableHeader(lines: List<String>, index: Int): Boolean {
     if (index + 1 >= lines.size) return false
@@ -319,14 +323,13 @@ private fun inlineMarkdown(source: String, codeBackground: Color): AnnotatedStri
 }
 
 private fun markerAt(source: String, index: Int): String? {
-    val rest = source.substring(index)
     return when {
-        rest.startsWith("**") -> "**"
-        rest.startsWith("__") -> "__"
-        rest.startsWith("~~") -> "~~"
-        rest.startsWith("`") -> "`"
-        rest.startsWith("*") -> "*"
-        rest.startsWith("_") && (index == 0 || source[index - 1].isWhitespace()) -> "_"
+        source.startsWith("**", index) -> "**"
+        source.startsWith("__", index) -> "__"
+        source.startsWith("~~", index) -> "~~"
+        source.startsWith("`", index) -> "`"
+        source.startsWith("*", index) -> "*"
+        source.startsWith("_", index) && (index == 0 || source[index - 1].isWhitespace()) -> "_"
         else -> null
     }
 }

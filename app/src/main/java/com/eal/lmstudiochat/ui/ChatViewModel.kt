@@ -147,19 +147,19 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             persist()
 
             try {
-                var accText = ""
-                var accReason = ""
+                val accText = StringBuilder()
+                val accReason = StringBuilder()
                 var truncated = false
                 var lastFlush = 0L
                 suspend fun flush(force: Boolean) {
                     val now = android.os.SystemClock.elapsedRealtime()
-                    if (!force && now - lastFlush < 80) return
+                    if (!force && now - lastFlush < 100) return
                     lastFlush = now
-                    val textSnapshot = accText
-                    val reasonSnapshot = accReason
+                    val textSnapshot = accText.toString()
+                    val reasonSnapshot = accReason.toString()
                     val truncatedSnapshot = truncated
                     withContext(Dispatchers.Main) {
-                        replace(assistant.id) {
+                        replace(assistant.id, publish = false) {
                             it.copy(
                                 text = textSnapshot,
                                 reasoning = reasonSnapshot,
@@ -178,12 +178,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     imageDataUrl = chatStore::imageDataUrl,
                     contextLength = contextLength,
                 ) { piece ->
-                    accText += piece.content
-                    accReason += piece.reasoning
+                    accText.append(piece.content)
+                    accReason.append(piece.reasoning)
                     if (piece.finishReason == "length") truncated = true
                     flush(piece.finishReason != null)
                 }
                 flush(true)
+                setMessages(_messages.value)
                 val last = _messages.value.lastOrNull { it.id == assistant.id }
                 if (last != null && last.text.isBlank() && last.reasoning.isBlank()) {
                     replace(assistant.id) {
@@ -275,11 +276,18 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         job.join()
     }
 
-    private fun replace(id: String, transform: (ChatMessage) -> ChatMessage) {
-        setMessages(_messages.value.map { if (it.id == id) transform(it) else it })
+    private fun replace(
+        id: String,
+        publish: Boolean = true,
+        transform: (ChatMessage) -> ChatMessage,
+    ) {
+        setMessages(
+            _messages.value.map { if (it.id == id) transform(it) else it },
+            publish = publish,
+        )
     }
 
-    private fun setMessages(messages: List<ChatMessage>) {
+    private fun setMessages(messages: List<ChatMessage>, publish: Boolean = true) {
         _messages.value = messages
         val id = _activeChatId.value
         if (id.isBlank()) return
@@ -294,7 +302,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
         }
-        publishChatList()
+        if (publish) publishChatList()
     }
 
     private fun publishChatList() {
